@@ -187,9 +187,10 @@ this.sounds={};
 this.backgroundMusic=null;
 this.musicEnabled=true;
 this.soundsEnabled=true;
-this.initAudio();
+this.ready=false;
 }
 initAudio(){
+if(this.ready)return;
 for(const[k,f]of Object.entries(AUDIO_FILES)){
 const a=new Audio(f);
 a.preload='auto';
@@ -198,25 +199,27 @@ this.sounds[k]=a;
 this.backgroundMusic=this.sounds.background;
 this.backgroundMusic.loop=true;
 this.backgroundMusic.volume=0.3;
+this.ready=true;
 }
 playBackground(){
-if(!this.musicEnabled)return;
+if(!this.musicEnabled||!this.ready)return;
 if(this.backgroundMusic.paused){
 this.backgroundMusic.currentTime=0;
 this.backgroundMusic.play().catch(()=>{});
 }
 }
 stopBackground(){
+if(!this.ready)return;
 this.backgroundMusic.pause();
 this.backgroundMusic.currentTime=0;
 }
 playSound(k){
-if(!this.soundsEnabled)return;
+if(!this.soundsEnabled||!this.ready)return;
 const s=this.sounds[k];
 if(s){s.currentTime=0;s.play().catch(()=>{});}
 }
 playChomp(){
-if(!this.soundsEnabled)return;
+if(!this.soundsEnabled||!this.ready)return;
 const arr=[this.sounds.chomp,this.sounds.chomp2];
 const s=arr[Math.floor(Math.random()*arr.length)];
 if(s){s.currentTime=0;s.play().catch(()=>{});}
@@ -269,7 +272,8 @@ loadingZombie:document.getElementById('loadingZombie'),
 loadingFile:document.getElementById('loadingFile')
 };
 this.adjustScale();
-window.addEventListener('resize',()=>this.adjustScale(),{passive:true});
+this.resizeHandler=()=>this.adjustScale();
+window.addEventListener('resize',this.resizeHandler,{passive:true});
 this.init();
 requestAnimationFrame(()=>this.recalcCellSize());
 this.preloadThenStart();
@@ -326,6 +330,7 @@ this.dom.sunCount.textContent=this.sunCount;
 this.createBottomBar();
 }
 createBottomBar(){
+if(document.getElementById('bottomBar'))return;
 const bar=document.createElement('div');
 bar.id='bottomBar';
 bar.innerHTML=`
@@ -978,7 +983,7 @@ const interval=setInterval(()=>{
 if(!this.gameRunning){clearInterval(interval);return;}
 x+=10;
 mower.element.style.left=`${x}px`;
-this.zombies.forEach(zombie=>{
+this.zombies.slice().forEach(zombie=>{
 if(zombie.row===row&&zombie.alive){
 if(Math.abs(x-zombie.x)<40){
 zombie.element.classList.add('flash-white');
@@ -1049,6 +1054,7 @@ if(this.dom.loadingZombie)this.dom.loadingZombie.style.left='100%';
 if(this.dom.loadingProgress)this.dom.loadingProgress.textContent='Готово';
 setTimeout(()=>{
 this.dom.loadingScreen.classList.add('hidden');
+this.audioManager.initAudio();
 this.startGame();
 this.updateCooldowns();
 },600);
@@ -1100,6 +1106,7 @@ clearTimeout(this.spawnTimeout);
 this.spawnTimeout=null;
 if(this.waveTimer){clearInterval(this.waveTimer);this.waveTimer=null;}
 if(this.dayNightTimer){clearInterval(this.dayNightTimer);this.dayNightTimer=null;}
+if(this.skySunTimer){clearInterval(this.skySunTimer);this.skySunTimer=null;}
 this.intervals.forEach(id=>clearInterval(id));
 this.intervals=[];
 this.timeouts.forEach(id=>clearTimeout(id));
@@ -1108,6 +1115,11 @@ this.projectiles.forEach(p=>{p.active=false;if(p.element&&p.element.parentNode)p
 this.projectiles=[];
 this.suns.forEach(s=>{if(s.parentNode)s.remove();});
 this.suns=[];
+this.zombies.forEach(z=>{
+if(z.damageInterval)clearInterval(z.damageInterval);
+if(z.element&&z.element.parentNode)z.element.remove();
+});
+this.zombies=[];
 if(this.nightOverlay)this.nightOverlay.classList.remove('active');
 }
 showEndScreen(kind){
@@ -1133,7 +1145,7 @@ this.showEndScreen('win');
 }
 }
 window.addEventListener('load',()=>{
-window.__game=new Game();
+if(!window.__game)window.__game=new Game();
 });
 })();
 </script>

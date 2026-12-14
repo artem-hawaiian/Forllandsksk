@@ -69,6 +69,8 @@ body{display:flex;justify-content:center;align-items:center;font-family:Arial,sa
 #bottomBar{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:rgba(0,0,0,.55);color:#fff;font-weight:900;font-size:16px;z-index:400;pointer-events:auto}
 #bottomBar img{width:22px;height:22px;object-fit:contain}
 #endGameBtn{background:#d40000;color:#fff;border:2px solid #000;border-radius:6px;padding:6px 14px;font-weight:900;cursor:pointer;font-size:14px}
+#nightOverlay{position:absolute;inset:0;z-index:250;pointer-events:none;background:linear-gradient(180deg,rgba(8,16,48,.55) 0%,rgba(8,16,48,.35) 50%,rgba(8,16,48,.55) 100%);opacity:0;transition:opacity 2s ease;mix-blend-mode:multiply}
+#nightOverlay.active{opacity:1}
 </style>
 </head>
 <body>
@@ -100,6 +102,7 @@ body{display:flex;justify-content:center;align-items:center;font-family:Arial,sa
 <div class="progress-bar" id="progressBar"></div>
 <img class="progress-head" id="progressHead" src="loil.png" alt="Head">
 </div>
+<div id="nightOverlay"></div>
 </div>
 </div>
 <script>
@@ -172,6 +175,7 @@ kamikaze:{img:IMAGES.kamikaze_walk,eat:IMAGES.kamikaze_walk,hp:500,speed:0.45,dm
 const TOTAL_ZOMBIES_START=8;
 const TOTAL_ZOMBIES_GROWTH=4;
 const WAVE_INTERVAL_MS=45000;
+const DAY_NIGHT_INTERVAL_MS=30000;
 const PRELOAD_URLS=[
 ...Object.values(IMAGES).filter(u=>!u.startsWith('http')),
 ...Object.values(AUDIO_FILES),
@@ -247,6 +251,9 @@ this.spawnTimeout=null;
 this.currentWave=1;
 this.waveTimer=null;
 this.coins=0;
+this.isNight=false;
+this.dayNightTimer=null;
+this.nightOverlay=document.getElementById('nightOverlay');
 this.dom={
 lawn:document.getElementById('lawn'),
 sunCount:document.getElementById('sunCount'),
@@ -382,25 +389,36 @@ if(this.sunCount<cost)return;
 if(Date.now()<this.plantCooldowns[type])return;
 this.sunCount-=cost;
 this.dom.sunCount.textContent=this.sunCount;
-this.plantCooldowns[type]=Date.now()+PLANT_COOLDOWNS[type];
+this.plantCooldowns[type]=Date.now()+PLANT_COOLDOWNS[type]*this.getCooldownMultiplier();
 this.plantOnCell(row,col,type);
 this.audioManager.playSound('planting');
 this.selectedPlant=null;
 this.updateSeedSelection();
 this.updateCooldowns();
 }
+getCooldownMultiplier(){
+return this.isNight?1.05:1;
+}
 updateCooldowns(){
 const now=Date.now();
+const mult=this.getCooldownMultiplier();
 document.querySelectorAll('.seed').forEach(seed=>{
 const type=seed.dataset.type;
 const cdEl=seed.querySelector('.seed-cooldown');
 const readyAt=this.plantCooldowns[type]||0;
-const total=PLANT_COOLDOWNS[type]||1;
+const total=(PLANT_COOLDOWNS[type]||1)*mult;
 const left=Math.max(0,readyAt-now);
 const pct=Math.min(100,(left/total)*100);
 if(cdEl)cdEl.style.height=pct+'%';
 seed.classList.toggle('disabled',left>0||this.sunCount<PLANT_COSTS[type]);
 });
+}
+toggleDayNight(){
+this.isNight=!this.isNight;
+if(this.nightOverlay){
+this.nightOverlay.classList.toggle('active',this.isNight);
+}
+this.updateCooldowns();
 }
 plantOnCell(row,col,type){
 const cell=this.dom.lawn.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
@@ -492,6 +510,35 @@ setTimeout(()=>{if(sun.parentNode)sun.remove();},500);
 },2000);
 },1500);
 setTimeout(()=>{if(plantData.element)plantData.element.classList.remove('sun-flash');},1500);
+}
+spawnSkySun(){
+if(!this.gameRunning)return;
+const row=Math.floor(Math.random()*this.rows);
+const col=Math.floor(Math.random()*this.cols);
+const rowEl=document.querySelector(`.row[data-row="${row}"]`);
+if(!rowEl)return;
+const sun=document.createElement('img');
+sun.src=IMAGES.sun;
+sun.className='sun';
+const targetX=col*this.cellWidth+this.cellWidth/2-20;
+const targetY=this.cellHeight/2-20;
+sun.style.left=`${targetX}px`;
+sun.style.top='-60px';
+sun.style.opacity='0';
+sun.addEventListener('click',(e)=>{e.stopPropagation();this.collectSun(sun);});
+rowEl.appendChild(sun);
+this.suns.push(sun);
+requestAnimationFrame(()=>{
+sun.style.transition='top 1.2s ease-out, opacity .4s ease';
+sun.style.top=`${targetY}px`;
+sun.style.opacity='1';
+});
+setTimeout(()=>{
+if(sun.parentNode){
+sun.classList.add('sun-fade-out');
+setTimeout(()=>{if(sun.parentNode)sun.remove();},500);
+}
+},9000);
 }
 collectSun(el){
 if(!el.parentNode)return;
@@ -1015,6 +1062,15 @@ this.waveTimer=setInterval(()=>{
 this.currentWave++;
 this.totalZombies+=TOTAL_ZOMBIES_GROWTH;
 },WAVE_INTERVAL_MS);
+this.skySunTimer=setInterval(()=>{
+if(!this.gameRunning)return;
+if(this.isNight)return;
+this.spawnSkySun();
+},8000+Math.random()*4000);
+this.dayNightTimer=setInterval(()=>{
+if(!this.gameRunning)return;
+this.toggleDayNight();
+},DAY_NIGHT_INTERVAL_MS);
 this.gameLoop=setInterval(()=>{
 if(!this.gameRunning)return;
 this.checkPeashooters();
@@ -1025,6 +1081,8 @@ this.updateCooldowns();
 },100);
 this.intervals.push(this.gameLoop);
 this.intervals.push(this.waveTimer);
+this.intervals.push(this.skySunTimer);
+this.intervals.push(this.dayNightTimer);
 }
 spawnLoop(){
 if(!this.gameRunning)return;
@@ -1032,7 +1090,8 @@ if(this.spawnedZombies<this.totalZombies){
 this.spawnZombie();
 this.spawnedZombies++;
 }
-const delay=Math.max(4000,7000-this.currentWave*200);
+const base=Math.max(4000,7000-this.currentWave*200);
+const delay=this.isNight?Math.max(2500,base*0.65):base;
 this.spawnTimeout=setTimeout(()=>this.spawnLoop(),delay);
 }
 cleanup(){
@@ -1040,6 +1099,7 @@ this.gameRunning=false;
 clearTimeout(this.spawnTimeout);
 this.spawnTimeout=null;
 if(this.waveTimer){clearInterval(this.waveTimer);this.waveTimer=null;}
+if(this.dayNightTimer){clearInterval(this.dayNightTimer);this.dayNightTimer=null;}
 this.intervals.forEach(id=>clearInterval(id));
 this.intervals=[];
 this.timeouts.forEach(id=>clearTimeout(id));
@@ -1048,6 +1108,7 @@ this.projectiles.forEach(p=>{p.active=false;if(p.element&&p.element.parentNode)p
 this.projectiles=[];
 this.suns.forEach(s=>{if(s.parentNode)s.remove();});
 this.suns=[];
+if(this.nightOverlay)this.nightOverlay.classList.remove('active');
 }
 showEndScreen(kind){
 if(kind==='win'){

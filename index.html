@@ -674,10 +674,10 @@ if(!this.gameRunning)return;
 const row=Math.floor(Math.random()*this.rows);
 const rnd=Math.random();
 let typeKey='normal';
-if(rnd<0.08)typeKey='giga';
-else if(rnd<0.28)typeKey='micro';
-else if(rnd<0.42)typeKey='kamikaze';
-else if(rnd<0.72)typeKey='cone';
+if(rnd<0.05)typeKey='giga';
+else if(rnd<0.20)typeKey='micro';
+else if(rnd<0.32)typeKey='kamikaze';
+else if(rnd<0.60)typeKey='cone';
 const t=ZOMBIE_TYPES[typeKey];
 const zombie=document.createElement('img');
 zombie.src=t.img;
@@ -686,7 +686,7 @@ zombie.style.width=`${100*t.scale}px`;
 zombie.style.height=`${115*t.scale}px`;
 const rowEl=document.querySelector(`.row[data-row="${row}"]`);
 const logicalRowWidth=this.cols*this.cellWidth;
-const startX=logicalRowWidth+this.cellWidth*2;
+const startX=logicalRowWidth+this.cellWidth*4;
 zombie.style.left=`${startX}px`;
 zombie.style.top=`${this.cellHeight/2-70*t.scale}px`;
 rowEl.appendChild(zombie);
@@ -699,7 +699,7 @@ hp:t.hp,
 maxHp:t.hp,
 element:zombie,
 alive:true,
-speed:t.speed,
+speed:t.speed*0.6,
 eating:false,
 damageInterval:null,
 eatingPlantCol:-1,
@@ -761,7 +761,7 @@ if(zombie.x<0){
 const mower=this.mowers.find(m=>m.row===zombie.row&&!m.used);
 if(mower){
 this.activateMower(zombie.row);
-}else if(zombie.x<-this.cellWidth){
+}else if(zombie.x<-this.cellWidth*2){
 this.gameOver();
 clearInterval(interval);
 return;
@@ -916,7 +916,8 @@ this.intervals.push(interval);
 startGame(){
 this.gameRunning=true;
 this.audioManager.playBackground();
-this.spawnLoop();
+this.firstSpawnDelay=8000;
+this.spawnTimeout=setTimeout(()=>this.spawnLoop(),this.firstSpawnDelay);
 this.waveTimer=setInterval(()=>{
 this.currentWave++;
 this.totalZombies+=TOTAL_ZOMBIES_GROWTH;
@@ -935,7 +936,7 @@ if(this.spawnedZombies<this.totalZombies){
 this.spawnZombie();
 this.spawnedZombies++;
 }
-const delay=Math.max(1500,4000-this.currentWave*200);
+const delay=Math.max(4000,7000-this.currentWave*200);
 this.spawnTimeout=setTimeout(()=>this.spawnLoop(),delay);
 }
 gameOver(){

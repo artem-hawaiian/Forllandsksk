@@ -91,17 +91,17 @@ body{display:flex;justify-content:center;align-items:center;font-family:Arial,sa
 const IMAGES={
 sunflower:'9870.gif',
 peashooter:'goroxidle.gif',
-peashooter_fallback:'https://fortport.ru',
+peashooter_fallback:'goroxidle.gif',
 peashooter_shoot:'gorox boom.gif',
 zombie:'kvasake walk.gif',
 zombie_eat:'kvasake 67.gif',
 cone_zombie:'konys idet.gif',
 cone_zombie_eat:'kvasake konys eat.gif',
-giga_walk:'giga.gif',
-giga_attack:'attack.gif',
-micro_walk:'micro.gif',
-micro_eat:'microamam.gif',
-kamikaze_walk:'bbbomb.gif',
+giga_walk:'1022.gif',
+giga_attack:'1027.gif',
+micro_walk:'1025.gif',
+micro_eat:'1023.gif',
+kamikaze_walk:'1024.gif',
 projectile:'yshlepak gun.webp',
 mower:'frisk.webp',
 sun:'https://cdn-icons-png.flaticon.com/512/2720/2720081.png',
@@ -229,11 +229,16 @@ this.dom={
 lawn:document.getElementById('lawn'),
 sunCount:document.getElementById('sunCount'),
 seedBank:document.getElementById('seedBank'),
-gameOverScreen:document.getElementById('gameOverScreen')
+gameOverScreen:document.getElementById('gameOverScreen'),
+progressContainer:document.getElementById('progressContainer'),
+progressBar:document.getElementById('progressBar'),
+progressHead:document.getElementById('progressHead')
 };
 this.adjustScale();
 window.addEventListener('resize',()=>this.adjustScale(),{passive:true});
 this.init();
+// ВАЖНО: пересчёт размера клеток после того, как клетки созданы
+requestAnimationFrame(()=>this.recalcCellSize());
 this.startGame();
 }
 adjustScale(){
@@ -364,7 +369,6 @@ imgSrc=IMAGES.sunflower;
 plantData={type:'sunflower',element:plant,lastSun:Date.now(),hp:100,maxHp:100,firstSunDelay:5000+Math.random()*2000,firstSunDone:false,row,col};
 }else if(type==='peashooter'){
 imgSrc=IMAGES.peashooter;
-plant.onerror=function(){this.src=IMAGES.peashooter_fallback;};
 plantData={type:'peashooter',element:plant,lastShot:0,hp:100,maxHp:100,row,col,originalSrc:imgSrc};
 }else if(type==='egg'){
 const isKrumi=Math.random()<0.03;
@@ -433,8 +437,8 @@ sun.className='sun';
 const plantRect=plantData.element.getBoundingClientRect();
 const rowEl=document.querySelector(`.row[data-row="${row}"]`);
 const rowRect=rowEl.getBoundingClientRect();
-sun.style.left=`${plantRect.left-rowRect.left+plantRect.width/2-30}px`;
-sun.style.top=`${plantRect.top-rowRect.top+plantRect.height/2-30}px`;
+sun.style.left=`${(plantRect.left-rowRect.left+plantRect.width/2-30)/(this._scale||1)}px`;
+sun.style.top=`${(plantRect.top-rowRect.top+plantRect.height/2-30)/(this._scale||1)}px`;
 sun.addEventListener('click',(e)=>{e.stopPropagation();this.collectSun(sun);});
 rowEl.appendChild(sun);
 this.suns.push(sun);
@@ -462,43 +466,14 @@ const plantData=this.plants[row][col];
 if(!plantData)return;
 const originalSrc=plantData.originalSrc||IMAGES.peashooter;
 plantData.element.src=IMAGES.peashooter_shoot;
-plantData.element.onerror=function(){this.src=IMAGES.peashooter_fallback;};
 setTimeout(()=>{
 if(plantData.element.parentNode){
 plantData.element.src=originalSrc;
-plantData.element.onerror=function(){this.src=IMAGES.peashooter_fallback;};
 }
 },1030);
 setTimeout(()=>{
 if(!this.gameRunning)return;
-const proj=document.createElement('img');
-proj.src=IMAGES.projectile;
-proj.className='projectile';
-const centerX=col*this.cellWidth+this.cellWidth/2+10;
-const centerY=this.cellHeight/2;
-proj.style.left=`${centerX}px`;
-proj.style.top=`${centerY-14}px`;
-const rowEl=document.querySelector(`.row[data-row="${row}"]`);
-rowEl.appendChild(proj);
-const po={row,x:centerX,element:proj,active:true,damage:20};
-this.projectiles.push(po);
-const interval=setInterval(()=>{
-if(!po.active||!this.gameRunning){clearInterval(interval);return;}
-po.x+=8;
-po.element.style.left=`${po.x}px`;
-this.zombies.forEach(z=>{
-if(z.row===row&&z.alive&&Math.abs(po.x-z.x)<30){
-po.active=false;
-po.element.remove();
-this.audioManager.playSound('hit');
-z.element.classList.add('flash-white');
-setTimeout(()=>z.element&&z.element.classList.remove('flash-white'),300);
-this.damageZombie(z,po.damage);
-}
-});
-if(po.x>1300){po.active=false;po.element.remove();clearInterval(interval);}
-},30);
-this.intervals.push(interval);
+this.spawnProjectile(row,col,20);
 },500);
 }
 ushlepokShoot(row,col){
@@ -513,6 +488,10 @@ plantData.element.src=IMAGES.ushlepok_idle;
 },1500);
 setTimeout(()=>{
 if(!this.gameRunning)return;
+this.spawnProjectile(row,col,45);
+},1250);
+}
+spawnProjectile(row,col,damage){
 const proj=document.createElement('img');
 proj.src=IMAGES.projectile;
 proj.className='projectile';
@@ -522,13 +501,13 @@ proj.style.left=`${centerX}px`;
 proj.style.top=`${centerY-14}px`;
 const rowEl=document.querySelector(`.row[data-row="${row}"]`);
 rowEl.appendChild(proj);
-const po={row,x:centerX,element:proj,active:true,damage:45};
+const po={row,x:centerX,element:proj,active:true,damage};
 this.projectiles.push(po);
 const interval=setInterval(()=>{
 if(!po.active||!this.gameRunning){clearInterval(interval);return;}
 po.x+=8;
 po.element.style.left=`${po.x}px`;
-this.zombies.forEach(z=>{
+for(const z of this.zombies){
 if(z.row===row&&z.alive&&Math.abs(po.x-z.x)<30){
 po.active=false;
 po.element.remove();
@@ -536,12 +515,12 @@ this.audioManager.playSound('hit');
 z.element.classList.add('flash-white');
 setTimeout(()=>z.element&&z.element.classList.remove('flash-white'),300);
 this.damageZombie(z,po.damage);
+break;
 }
-});
+}
 if(po.x>1300){po.active=false;po.element.remove();clearInterval(interval);}
 },30);
 this.intervals.push(interval);
-},1250);
 }
 checkUshlepoks(){
 const now=Date.now();
@@ -561,11 +540,8 @@ const captured=z;
 setTimeout(()=>{
 if(this.plants[r][c]!==plant)return;
 if(captured.alive){
-captured.alive=false;
-if(captured.element.parentNode)captured.element.remove();
-const idx=this.zombies.indexOf(captured);
-if(idx>-1)this.zombies.splice(idx,1);
-this.onZombieKilled(captured);
+// Урон, а не мгновенное убийство: обычным зомби — хватает, гиге — нет
+this.damageZombie(captured,500);
 }
 plant.state='chew';
 plant.element.src=IMAGES.ushlepok_chew;
@@ -638,7 +614,7 @@ setTimeout(()=>{if(ex.parentNode)ex.remove();},800);
 }
 this.audioManager.playSound('boom');
 this.zombies.slice().forEach(z=>{
-if(!z.alive)return;
+if(!z.alive||!this.gameRunning)return;
 const zc=Math.floor(z.x/this.cellWidth);
 if(z.row===row&&zc===col)this.damageZombie(z,99999);
 });
@@ -843,7 +819,7 @@ setTimeout(()=>{if(ex.parentNode)ex.remove();},800);
 }
 this.audioManager.playSound('boom');
 this.zombies.slice().forEach(z=>{
-if(!z.alive)return;
+if(!z.alive||!this.gameRunning)return;
 if(z.row===zombie.row&&Math.abs(z.x-zombie.x)<this.cellWidth){
 this.damageZombie(z,99999);
 }
@@ -885,6 +861,18 @@ const amount=Math.floor(Math.random()*(zombie.coinMax-zombie.coinMin+1))+zombie.
 this.coins+=amount;
 this.updateBottomCoins();
 this.audioManager.playSound('coin');
+}
+// Прогресс-бар
+if(this.dom.progressContainer){
+this.dom.progressContainer.style.display='block';
+const total=Math.max(1,this.totalZombies);
+const progress=Math.min(1,this.killedZombies/total);
+this.dom.progressBar.style.width=(progress*100)+'%';
+this.dom.progressHead.style.right=(progress*100)+'%';
+}
+// Условие победы
+if(this.gameRunning && this.killedZombies>=this.totalZombies && this.spawnedZombies>=this.totalZombies){
+this.endGame();
 }
 }
 activateMower(row){
@@ -929,6 +917,8 @@ this.checkSunflowers();
 this.checkUshlepoks();
 this.checkMinas();
 },100);
+this.intervals.push(this.gameLoop);
+this.intervals.push(this.waveTimer);
 }
 spawnLoop(){
 if(!this.gameRunning)return;
@@ -939,21 +929,40 @@ this.spawnedZombies++;
 const delay=Math.max(4000,7000-this.currentWave*200);
 this.spawnTimeout=setTimeout(()=>this.spawnLoop(),delay);
 }
-gameOver(){
-if(!this.gameRunning)return;
+cleanup(){
 this.gameRunning=false;
-this.audioManager.stopBackground();
+clearTimeout(this.spawnTimeout);
+this.spawnTimeout=null;
+if(this.waveTimer){clearInterval(this.waveTimer);this.waveTimer=null;}
+this.intervals.forEach(id=>clearInterval(id));
+this.intervals=[];
+this.timeouts.forEach(id=>clearTimeout(id));
+this.timeouts=[];
+this.projectiles.forEach(p=>{p.active=false;if(p.element&&p.element.parentNode)p.element.remove();});
+this.projectiles=[];
+this.suns.forEach(s=>{if(s.parentNode)s.remove();});
+this.suns=[];
+}
+showEndScreen(kind){
+if(kind==='win'){
+this.audioManager.playSound('win');
+}else{
 this.audioManager.playSound('gameover');
+}
 this.dom.gameOverScreen.classList.remove('hidden');
 this.dom.gameOverScreen.onclick=()=>{location.reload();};
 }
+gameOver(){
+if(!this.gameRunning)return;
+this.cleanup();
+this.audioManager.stopBackground();
+this.showEndScreen('lose');
+}
 endGame(){
 if(!this.gameRunning)return;
-this.gameRunning=false;
+this.cleanup();
 this.audioManager.stopBackground();
-this.audioManager.playSound('win');
-this.dom.gameOverScreen.classList.remove('hidden');
-this.dom.gameOverScreen.onclick=()=>{location.reload();};
+this.showEndScreen('win');
 }
 }
 window.addEventListener('load',()=>{

@@ -10,6 +10,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 body{display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;position:fixed;inset:0;touch-action:none;overscroll-behavior:none}
 .game-wrapper{width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .game-container{width:1280px;height:800px;position:relative;display:flex;flex-direction:column;background:#5b8c4e;border:4px solid #000;box-shadow:0 0 30px rgba(0,0,0,.8);overflow:hidden;transform-origin:center center;transform:scale(var(--game-scale,1));flex-shrink:0;touch-action:none;will-change:transform}
+.loading-screen{position:absolute;inset:0;z-index:6000;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .6s ease}
+.loading-screen.hidden{opacity:0;pointer-events:none}
+.loading-video{width:400px;max-width:80%;height:auto;border-radius:8px;pointer-events:none}
+.loading-progress{margin-top:24px;color:#000;font-size:20px;font-weight:700;letter-spacing:1px}
+.loading-file{margin-top:8px;color:#333;font-size:13px;font-weight:600;max-width:80%;text-align:center;min-height:18px;word-break:break-all}
+.loading-bar-wrap{position:relative;width:600px;max-width:80%;height:40px;margin-top:16px;background:#e0e0e0;border:3px solid #000;border-radius:6px;overflow:visible}
+.loading-bar-fill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(#8cd44a,#4c9a1c);border-radius:3px;transition:width .2s linear}
+.loading-zombie{position:absolute;top:50%;left:0%;width:64px;height:64px;object-fit:contain;transform:translate(-50%,-60%);transition:left .2s linear;pointer-events:none;z-index:2}
 .top-bar{position:relative;display:flex;align-items:flex-start;justify-content:flex-start;height:82px;background:linear-gradient(rgba(100,35,10,.18),rgba(55,20,5,.25)),#8b3f16;border:3px solid #321506;border-bottom:4px solid #281005;box-shadow:inset 0 2px 0 rgba(255,255,255,.12),inset 0 -4px 8px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.5);flex-shrink:0;z-index:100}
 .sun-meter{position:relative;width:74px;height:82px;display:flex;flex-direction:column;align-items:center;margin-left:5px;z-index:2}
 .sun-orb{position:relative;width:58px;height:58px;margin-top:-3px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:radial-gradient(circle at 50% 45%,#fffde7 0%,#fff700 18%,#ffd000 40%,#e86b00 65%,#672000 100%);border:3px solid #3b1605;box-shadow:inset 0 0 7px rgba(255,255,255,.8),0 2px 4px rgba(0,0,0,.7)}
@@ -66,6 +74,15 @@ body{display:flex;justify-content:center;align-items:center;font-family:Arial,sa
 <body>
 <div class="game-wrapper">
 <div class="game-container" id="gameContainer">
+<div class="loading-screen" id="loadingScreen">
+<video class="loading-video" id="loadingVideo" src="hype.webm" autoplay loop muted playsinline></video>
+<div class="loading-progress" id="loadingProgress">0 / 0</div>
+<div class="loading-bar-wrap">
+<div class="loading-bar-fill" id="loadingBarFill"></div>
+<img class="loading-zombie" id="loadingZombie" src="kvasake walk.gif" alt="">
+</div>
+<div class="loading-file" id="loadingFile">Подготовка…</div>
+</div>
 <div class="game-over-screen hidden" id="gameOverScreen">
 <img class="game-over-img" src="screen.png" alt="Game Over">
 </div>
@@ -155,6 +172,11 @@ kamikaze:{img:IMAGES.kamikaze_walk,eat:IMAGES.kamikaze_walk,hp:500,speed:0.45,dm
 const TOTAL_ZOMBIES_START=8;
 const TOTAL_ZOMBIES_GROWTH=4;
 const WAVE_INTERVAL_MS=45000;
+const PRELOAD_URLS=[
+...Object.values(IMAGES).filter(u=>!u.startsWith('http')),
+...Object.values(AUDIO_FILES),
+'hype.webm','screen.png','gifmoney.png','loil.png'
+];
 class AudioManager{
 constructor(){
 this.sounds={};
@@ -232,14 +254,18 @@ seedBank:document.getElementById('seedBank'),
 gameOverScreen:document.getElementById('gameOverScreen'),
 progressContainer:document.getElementById('progressContainer'),
 progressBar:document.getElementById('progressBar'),
-progressHead:document.getElementById('progressHead')
+progressHead:document.getElementById('progressHead'),
+loadingScreen:document.getElementById('loadingScreen'),
+loadingProgress:document.getElementById('loadingProgress'),
+loadingBarFill:document.getElementById('loadingBarFill'),
+loadingZombie:document.getElementById('loadingZombie'),
+loadingFile:document.getElementById('loadingFile')
 };
 this.adjustScale();
 window.addEventListener('resize',()=>this.adjustScale(),{passive:true});
 this.init();
-// ВАЖНО: пересчёт размера клеток после того, как клетки созданы
 requestAnimationFrame(()=>this.recalcCellSize());
-this.startGame();
+this.preloadThenStart();
 }
 adjustScale(){
 const vw=window.innerWidth,vh=window.innerHeight;
@@ -325,11 +351,13 @@ cost.className='cost';
 cost.textContent=PLANT_COSTS[type];
 const cd=document.createElement('div');
 cd.className='seed-cooldown';
+cd.dataset.type=type;
 seed.appendChild(img);
 seed.appendChild(cd);
 seed.appendChild(cost);
 seed.addEventListener('click',()=>{
 if(this.sunCount<PLANT_COSTS[type])return;
+if(Date.now()<this.plantCooldowns[type])return;
 this.selectedPlant=type;
 this.updateSeedSelection();
 });
@@ -359,6 +387,20 @@ this.plantOnCell(row,col,type);
 this.audioManager.playSound('planting');
 this.selectedPlant=null;
 this.updateSeedSelection();
+this.updateCooldowns();
+}
+updateCooldowns(){
+const now=Date.now();
+document.querySelectorAll('.seed').forEach(seed=>{
+const type=seed.dataset.type;
+const cdEl=seed.querySelector('.seed-cooldown');
+const readyAt=this.plantCooldowns[type]||0;
+const total=PLANT_COOLDOWNS[type]||1;
+const left=Math.max(0,readyAt-now);
+const pct=Math.min(100,(left/total)*100);
+if(cdEl)cdEl.style.height=pct+'%';
+seed.classList.toggle('disabled',left>0||this.sunCount<PLANT_COSTS[type]);
+});
 }
 plantOnCell(row,col,type){
 const cell=this.dom.lawn.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
@@ -459,6 +501,7 @@ this.audioManager.playSound('sunPickup');
 el.remove();
 const idx=this.suns.indexOf(el);
 if(idx>-1)this.suns.splice(idx,1);
+this.updateCooldowns();
 }
 shootProjectile(row,col){
 if(!this.gameRunning)return;
@@ -540,7 +583,6 @@ const captured=z;
 setTimeout(()=>{
 if(this.plants[r][c]!==plant)return;
 if(captured.alive){
-// Урон, а не мгновенное убийство: обычным зомби — хватает, гиге — нет
 this.damageZombie(captured,500);
 }
 plant.state='chew';
@@ -655,16 +697,21 @@ else if(rnd<0.20)typeKey='micro';
 else if(rnd<0.32)typeKey='kamikaze';
 else if(rnd<0.60)typeKey='cone';
 const t=ZOMBIE_TYPES[typeKey];
+const rowEl=document.querySelector(`.row[data-row="${row}"]`);
+const rowRect=rowEl.getBoundingClientRect();
+const scale=this._scale||1;
+const logicalRowWidth=rowRect.width/scale;
+const logicalRowHeight=rowRect.height/scale;
+const startX=logicalRowWidth+this.cellWidth*1.5;
 const zombie=document.createElement('img');
 zombie.src=t.img;
 zombie.className='zombie';
-zombie.style.width=`${100*t.scale}px`;
-zombie.style.height=`${115*t.scale}px`;
-const rowEl=document.querySelector(`.row[data-row="${row}"]`);
-const logicalRowWidth=this.cols*this.cellWidth;
-const startX=logicalRowWidth+this.cellWidth*4;
+const zw=100*t.scale;
+const zh=115*t.scale;
+zombie.style.width=`${zw}px`;
+zombie.style.height=`${zh}px`;
 zombie.style.left=`${startX}px`;
-zombie.style.top=`${this.cellHeight/2-70*t.scale}px`;
+zombie.style.top=`${logicalRowHeight/2-zh/2}px`;
 rowEl.appendChild(zombie);
 const zObj={
 id:Date.now()+Math.random(),
@@ -685,7 +732,9 @@ coinMin:t.coinMin,
 coinMax:t.coinMax,
 coinChance:t.coinChance,
 kamikaze:!!t.kamikaze,
-scale:t.scale
+scale:t.scale,
+width:zw,
+height:zh
 };
 this.zombies.push(zObj);
 this.moveZombie(zObj);
@@ -709,8 +758,7 @@ let hasPlant=false;
 for(let c=0;c<this.cols;c++){
 if(this.plants[zombie.row][c]){
 const plantX=c*this.cellWidth;
-const hitW=110*zombie.scale;
-const zombieHitbox={left:zombie.x,right:zombie.x+hitW,top:20,bottom:120};
+const zombieHitbox={left:zombie.x,right:zombie.x+zombie.width,top:0,bottom:zombie.height};
 if(zombieHitbox.right>plantX&&zombieHitbox.left<plantX+this.cellWidth){
 hasPlant=true;
 if(!zombie.eating){
@@ -862,7 +910,6 @@ this.coins+=amount;
 this.updateBottomCoins();
 this.audioManager.playSound('coin');
 }
-// Прогресс-бар
 if(this.dom.progressContainer){
 this.dom.progressContainer.style.display='block';
 const total=Math.max(1,this.totalZombies);
@@ -870,8 +917,7 @@ const progress=Math.min(1,this.killedZombies/total);
 this.dom.progressBar.style.width=(progress*100)+'%';
 this.dom.progressHead.style.right=(progress*100)+'%';
 }
-// Условие победы
-if(this.gameRunning && this.killedZombies>=this.totalZombies && this.spawnedZombies>=this.totalZombies){
+if(this.gameRunning&&this.killedZombies>=this.totalZombies&&this.spawnedZombies>=this.totalZombies){
 this.endGame();
 }
 }
@@ -901,6 +947,65 @@ mower.element.remove();
 },50);
 this.intervals.push(interval);
 }
+preloadThenStart(){
+const total=PRELOAD_URLS.length;
+const fileEl=this.dom.loadingFile;
+const progressEl=this.dom.loadingProgress;
+const barFill=this.dom.loadingBarFill;
+const barZombie=this.dom.loadingZombie;
+if(total===0){this.finishLoading();return;}
+let done=0;
+let started=false;
+const onOneDone=()=>{
+if(started)return;
+done++;
+const pct=(done/total)*100;
+progressEl.textContent=`${done} / ${total} (${pct.toFixed(0)}%)`;
+barFill.style.width=pct+'%';
+barZombie.style.left=pct+'%';
+if(fileEl)fileEl.textContent=PRELOAD_URLS[Math.min(done,total-1)]||'Готово';
+if(done>=total&&!started){started=true;this.finishLoading();}
+};
+PRELOAD_URLS.forEach(url=>{
+const isAudio=/\.(mp3|wav|ogg)$/i.test(url);
+const isVideo=/\.(webm|mp4)$/i.test(url);
+const isImg=/\.(png|jpg|jpeg|webp|gif)$/i.test(url);
+if(isAudio){
+const a=new Audio();
+a.preload='auto';
+a.addEventListener('canplaythrough',onOneDone,{once:true});
+a.addEventListener('error',onOneDone,{once:true});
+a.src=url;a.load();
+setTimeout(()=>{if(a.readyState<2)onOneDone();},4000);
+}else if(isVideo){
+const v=document.createElement('video');
+v.preload='auto';
+v.addEventListener('loadeddata',onOneDone,{once:true});
+v.addEventListener('error',onOneDone,{once:true});
+v.src=url;v.load();
+setTimeout(()=>onOneDone(),4000);
+}else if(isImg){
+const img=new Image();
+img.onload=onOneDone;
+img.onerror=onOneDone;
+img.src=url;
+setTimeout(()=>onOneDone(),4000);
+}else{
+onOneDone();
+}
+});
+setTimeout(()=>{if(!started){started=true;this.finishLoading();}},8000);
+}
+finishLoading(){
+if(this.dom.loadingBarFill)this.dom.loadingBarFill.style.width='100%';
+if(this.dom.loadingZombie)this.dom.loadingZombie.style.left='100%';
+if(this.dom.loadingProgress)this.dom.loadingProgress.textContent='Готово';
+setTimeout(()=>{
+this.dom.loadingScreen.classList.add('hidden');
+this.startGame();
+this.updateCooldowns();
+},600);
+}
 startGame(){
 this.gameRunning=true;
 this.audioManager.playBackground();
@@ -916,6 +1021,7 @@ this.checkPeashooters();
 this.checkSunflowers();
 this.checkUshlepoks();
 this.checkMinas();
+this.updateCooldowns();
 },100);
 this.intervals.push(this.gameLoop);
 this.intervals.push(this.waveTimer);
